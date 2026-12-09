@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlipSide - Edit cards</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Edit cards</h1>
+    <a class="btn" href="index.html">Back to decks</a>
+  </header>
+
+  <form id="form" class="paper deck" style="padding-right:18px">
+    <div>
+      <label for="deck">Deck</label>
+      <input id="deck" maxlength="60" required>
+      <label for="q">Question</label>
+      <textarea id="q" required></textarea>
+      <label for="a">Answer</label>
+      <textarea id="a" required></textarea>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="save">Add card</button>
+      <button type="button" class="btn" id="cancel" hidden>Cancel edit</button>
+    </div>
+  </form>
+
+  <h2 style="margin-top:32px">Cards in this deck</h2>
+  <div id="list"></div>
+  <p id="empty" class="muted" hidden>No cards yet. Add the first one above.</p>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="app.js"></script>
+<script>
+let deck = param("deck"), editing = null, list = [], unsub = null;
+$("#deck").value = deck;
+
+// READ: live list of this deck's cards
+function watch() {
+  if (unsub) unsub();
+  if (!deck) return render();
+  unsub = cards.where("deckName", "==", deck).onSnapshot((s) => {
+    list = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.createdAt - b.createdAt);
+    render();
+  }, (err) => toast("Could not load cards: " + err.message));
+}
+
+function render() {
+  $("#empty").hidden = list.length > 0;
+  $("#list").innerHTML = list.map((c) => `<div class="item">
+    <div><strong>${esc(c.question)}</strong><br><small>${esc(c.answer)}</small>${c.learned ? ' <span class="tag">learned</span>' : ""}</div>
+    <div class="row" style="flex:none;min-width:0">
+      <button class="btn" data-edit="${c.id}">Edit</button>
+      <button class="btn danger" data-del="${c.id}">Delete</button>
+    </div></div>`).join("");
+}
+
+function reset() {
+  editing = null;
+  $("#q").value = $("#a").value = "";
+  $("#save").textContent = "Add card";
+  $("#cancel").hidden = true;
+}
+
+// CREATE + UPDATE
+$("#form").onsubmit = async (e) => {
+  e.preventDefault();
+  const data = { deckName: $("#deck").value.trim(), question: $("#q").value.trim(), answer: $("#a").value.trim() };
+  try {
+    if (editing) {
+      await cards.doc(editing).update(data);
+      toast("Card updated");
+    } else {
+      await cards.add({ ...data, learned: false, createdAt: Date.now() });
+      toast("Card added");
+    }
+    if (data.deckName !== deck) {
+      deck = data.deckName;
+      history.replaceState(null, "", "?deck=" + encodeURIComponent(deck));
+      watch();
+    }
+    reset();
+    $("#q").focus();
+  } catch (err) { toast("Save failed: " + err.message); }
+};
+
+$("#cancel").onclick = reset;
+
+$("#list").onclick = async (e) => {
+  const { edit, del } = e.target.dataset;
+  if (edit) {
+    const c = list.find((x) => x.id === edit);
+    editing = edit;
+    $("#q").value = c.question;
+    $("#a").value = c.answer;
+    $("#save").textContent = "Save changes";
+    $("#cancel").hidden = false;
+    $("#q").focus();
+  }
+  if (del && confirm("Delete this card?")) {
+    try { await cards.doc(del).delete(); toast("Card deleted"); if (editing === del) reset(); }
+    catch (err) { toast("Delete failed: " + err.message); }
+  }
+};
+
+watch();
+</script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlipSide - Study</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1 id="title">Study</h1>
+    <a class="btn" href="index.html">Back to decks</a>
+  </header>
+
+  <div class="row" style="justify-content:space-between">
+    <p class="muted" id="count"></p>
+    <label class="row" style="margin:0;font-weight:400"><input type="checkbox" id="onlyNew" style="width:auto"> Hide learned cards</label>
+  </div>
+  <div class="bar" aria-hidden="true" style="margin-top:8px"><i id="fill" style="width:0"></i></div>
+
+  <p id="empty" class="muted" hidden style="margin-top:24px">Nothing to study here. <a href="#" id="addLink">Add cards</a> or show learned cards again.</p>
+
+  <div id="player" hidden>
+    <div class="scene">
+      <button class="flip" id="flip" aria-label="Flip card">
+        <div class="face front paper"><small id="pos"></small><span id="qText"></span></div>
+        <div class="face back paper"><small>Answer</small><span id="aText"></span></div>
+      </button>
+    </div>
+    <div class="nav">
+      <button class="btn" id="prev">Previous</button>
+      <button class="btn" id="mark"></button>
+      <button class="btn" id="shuffle">Shuffle</button>
+      <button class="btn primary" id="next">Next</button>
+    </div>
+    <p class="muted" style="margin-top:12px">Tip: Space flips the card, arrow keys move between cards.</p>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="app.js"></script>
+<script>
+const deck = param("deck");
+let list = [], i = 0;
+$("#title").textContent = deck || "Study";
+$("#addLink").href = "add.html?deck=" + encodeURIComponent(deck);
+
+const view = () => ($("#onlyNew").checked ? list.filter((c) => !c.learned) : list);
+
+async function load() {
+  try {
+    const s = await cards.where("deckName", "==", deck).get();
+    list = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.createdAt - b.createdAt);
+    i = 0;
+    render();
+  } catch (err) { toast("Could not load cards: " + err.message); }
+}
+
+function render() {
+  const v = view(), learned = list.filter((c) => c.learned).length;
+  $("#count").textContent = `${learned} of ${list.length} learned`;
+  $("#fill").style.width = (list.length ? (learned / list.length) * 100 : 0) + "%";
+  $("#empty").hidden = v.length > 0;
+  $("#player").hidden = v.length === 0;
+  if (!v.length) return;
+  i = Math.min(Math.max(i, 0), v.length - 1);
+  const c = v[i], f = $("#flip");
+  f.style.transition = "none";            // reset to the question side without animating
+  f.classList.remove("on");
+  f.offsetWidth;
+  f.style.transition = "";
+  $("#qText").textContent = c.question;
+  $("#aText").textContent = c.answer;
+  $("#pos").textContent = `Card ${i + 1} of ${v.length}`;
+  $("#player").classList.toggle("learned", !!c.learned);
+  $("#mark").textContent = c.learned ? "Learned (undo)" : "Mark as learned";
+  $("#mark").className = c.learned ? "btn ok" : "btn";
+}
+
+$("#flip").onclick = () => $("#flip").classList.toggle("on");
+$("#next").onclick = () => { i = (i + 1) % view().length; render(); };
+$("#prev").onclick = () => { i = (i - 1 + view().length) % view().length; render(); };
+$("#onlyNew").onchange = () => { i = 0; render(); };
+
+// UPDATE: toggle the learned field in Firestore
+$("#mark").onclick = async () => {
+  const c = view()[i];
+  try {
+    await cards.doc(c.id).update({ learned: !c.learned });
+    c.learned = !c.learned;
+    if ($("#onlyNew").checked) i--;   // the card leaves the filtered list, so stay in place
+    $("#next").click();
+  } catch (err) { toast("Could not update: " + err.message); }
+};
+
+// Unique feature: shuffle
+$("#shuffle").onclick = () => {
+  for (let k = list.length - 1; k > 0; k--) {
+    const j = Math.floor(Math.random() * (k + 1));
+    [list[k], list[j]] = [list[j], list[k]];
+  }
+  i = 0;
+  render();
+  toast("Deck shuffled");
+};
+
+document.addEventListener("keydown", (e) => {
+  if ($("#player").hidden) return;
+  if (e.key === " " && !/BUTTON|INPUT/.test(e.target.tagName)) { e.preventDefault(); $("#flip").click(); }
+  if (e.key === "ArrowRight") $("#next").click();
+  if (e.key === "ArrowLeft") $("#prev").click();
+});
+
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlipSide - Your decks</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>FlipSide</h1>
+    <p class="muted">Flashcards that keep track of what you've learned</p>
+  </header>
+
+  <form id="newDeck" class="row">
+    <input id="name" placeholder="New deck name" maxlength="60" required aria-label="Deck name">
+    <button class="btn primary">Create flashcard</button>
+  </form>
+
+  <div id="decks" class="grid"></div>
+  <p id="empty" class="muted" hidden>No decks yet. Name your first deck above, then add cards to it.</p>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="app.js"></script>
+<script>
+let decks = {};
+
+// CREATE: a deck exists once it has its first card, so go to the card page
+$("#newDeck").onsubmit = (e) => {
+  e.preventDefault();
+  location.href = "add.html?deck=" + encodeURIComponent($("#name").value.trim());
+};
+
+// READ: live list of decks, grouped from the flashcards collection
+cards.onSnapshot((snap) => {
+  decks = {};
+  snap.forEach((d) => {
+    const c = d.data();
+    const x = (decks[c.deckName] = decks[c.deckName] || { total: 0, learned: 0, ids: [] });
+    x.total++;
+    if (c.learned) x.learned++;
+    x.ids.push(d.id);
+  });
+  const names = Object.keys(decks).sort();
+  $("#empty").hidden = names.length > 0;
+  $("#decks").innerHTML = names.map((n) => {
+    const x = decks[n], pct = Math.round((x.learned / x.total) * 100), q = encodeURIComponent(n);
+    return `<article class="paper deck">
+      <h2>${esc(n)}</h2>
+      <p class="muted">${x.learned} of ${x.total} learned (${pct}%)</p>
+      <div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
+      <div class="row">
+        <a class="btn primary" href="study.html?deck=${q}">Study</a>
+        <a class="btn" href="add.html?deck=${q}">Edit cards</a>
+        <button class="btn danger" data-del="${esc(n)}">Delete</button>
+      </div></article>`;
+  }).join("");
+}, (err) => toast("Could not load decks: " + err.message));
+
+// DELETE: remove every card in the deck
+$("#decks").onclick = async (e) => {
+  const n = e.target.dataset.del;
+  if (!n || !confirm(`Delete "${n}" and its ${decks[n].total} cards?`)) return;
+  try {
+    const b = db.batch();
+    decks[n].ids.forEach((id) => b.delete(cards.doc(id)));
+    await b.commit();
+    toast("Deck deleted");
+  } catch (err) { toast("Delete failed: " + err.message); }
+};
+</script>
+</body>
+</html>
